@@ -1,8 +1,4 @@
-# ============================================================
-# app.py — SecureTrack v2
-# Multi-DB + File uploads + Sign-up + Modification detection
-# Run: pip install flask werkzeug && python app.py
-# ============================================================
+
 
 from flask import (Flask, render_template, request, redirect,
                    url_for, session, jsonify, send_file)
