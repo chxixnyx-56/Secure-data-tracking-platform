@@ -1,11 +1,3 @@
-# ============================================================
-# data_structures.py
-# Core DSA implementations for Secure Data Tracking Platform
-# ============================================================
-
-# ──────────────────────────────────────────────
-# 1. NODE for Linked List (Modification History)
-# ──────────────────────────────────────────────
 class ModificationNode:
     """Single node in the modification history linked list."""
     def __init__(self, record_id, field, old_value, new_value, modified_by, timestamp):
@@ -30,7 +22,6 @@ class ModificationNode:
 
 # ──────────────────────────────────────────────
 # 2. LINKED LIST – Modification History
-#    O(1) insert at head, O(n) traversal
 # ──────────────────────────────────────────────
 class ModificationHistory:
     """Singly linked list that stores the full audit trail for a record."""
@@ -64,7 +55,6 @@ class ModificationHistory:
 
 # ──────────────────────────────────────────────
 # 3. STACK – Undo / Rollback
-#    O(1) push & pop
 # ──────────────────────────────────────────────
 class UndoStack:
     """LIFO stack to support undo operations on record fields."""
@@ -96,7 +86,6 @@ class UndoStack:
 
 # ──────────────────────────────────────────────
 # 4. QUEUE – Data Processing Requests
-#    O(1) enqueue & dequeue (using collections.deque)
 # ──────────────────────────────────────────────
 from collections import deque
 
@@ -129,7 +118,6 @@ class RequestQueue:
 
 # ──────────────────────────────────────────────
 # 5. ARRAY-BASED RECORD STORE
-#    Direct index access O(1), linear search O(n)
 # ──────────────────────────────────────────────
 class RecordStore:
     """
@@ -199,7 +187,6 @@ class RecordStore:
 
 # ──────────────────────────────────────────────
 # 6. HASH MAP – Fast record lookup by key-value
-#    O(1) average lookup, insert, delete
 # ──────────────────────────────────────────────
 class HashMap:
     """
@@ -248,7 +235,6 @@ class HashMap:
 
 # ──────────────────────────────────────────────
 # 7. BINARY SEARCH – Efficient sorted search
-#    O(log n) on sorted lists
 # ──────────────────────────────────────────────
 class BinarySearch:
     """
@@ -306,7 +292,6 @@ class BinarySearch:
 
 # ──────────────────────────────────────────────
 # 8. SORTING – Multiple algorithms for records
-#    Merge Sort O(n log n) | Quick Sort O(n log n) avg
 # ──────────────────────────────────────────────
 class SortingAlgorithms:
     """Arrange records in a specific order for easier viewing."""
@@ -369,7 +354,6 @@ class SortingAlgorithms:
 
 # ──────────────────────────────────────────────
 # 9. PRIORITY QUEUE – High-priority requests first
-#    O(log n) push/pop using min-heap
 # ──────────────────────────────────────────────
 import heapq
 
@@ -413,7 +397,6 @@ class PriorityQueue:
 
 # ──────────────────────────────────────────────
 # 10. DIVIDE AND CONQUER – Large data processing
-#     Break large operations into smaller tasks
 # ──────────────────────────────────────────────
 class DivideAndConquer:
     """
