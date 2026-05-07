@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign Up — SecureTrack</title>
+  <link rel="stylesheet" href="/static/css/style.css"/>
+  <style>
+    .req-list { margin: .4rem 0 .75rem 0; padding: 0; list-style: none; font-size: .8rem; }
+    .req-list li { display: flex; align-items: center; gap: .4rem; color: var(--text2); margin-bottom: .2rem; transition: color .2s; }
+    .req-list li::before { content: "○"; font-size: .75rem; flex-shrink: 0; }
+    .req-list li.ok { color: #22c55e; }
+    .req-list li.ok::before { content: "✔"; }
+    .req-list li.fail { color: var(--danger); }
+    .req-list li.fail::before { content: "✕"; }
+    .field-hint { font-size: .78rem; color: var(--text2); margin-top: .25rem; }
+    .input-ok  { border-color: #22c55e !important; }
+    .input-err { border-color: var(--danger) !important; }
+    .strength-bar { height: 4px; border-radius: 2px; margin-top: .35rem; background: var(--border); transition: all .3s; }
+    .strength-fill { height: 100%; border-radius: 2px; width: 0; transition: width .3s, background .3s; }
+  </style>
+</head>
+<body>
+<div id="toast-container"></div>
+<div class="login-page">
+  <div class="login-card" style="max-width:430px;">
+    <div class="login-brand">
+      <div class="brand-icon">🔐</div>
+      <h1>SecureTrack</h1>
+      <p>Create your account</p>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-error" style="margin-bottom:1.25rem;">✕ &nbsp;{{ error }}</div>
+    {% endif %}
+    {% if success %}
+    <div class="alert alert-success" style="margin-bottom:1.25rem;">✔ &nbsp;{{ success }}
+      <a href="/login" style="color:inherit;font-weight:700;"> Sign in →</a>
+    </div>
+    {% endif %}
+
+    {% if not success %}
+    <form id="signup-form" method="POST" action="/signup" novalidate>
+
+      <!-- Full Name -->
+      <div class="form-group">
+        <label>Full Name</label>
+        <input type="text" name="full_name" id="full_name" placeholder="Your full name"/>
+      </div>
+
+      <!-- Email -->
+      <div class="form-group">
+        <label>Email <span style="color:var(--danger)">*</span></label>
+        <input type="email" name="email" id="email" placeholder="you@example.com" required/>
+        <div class="field-hint" id="email-hint"></div>
+      </div>
+
+      <!-- Username -->
+      <div class="form-group">
+        <label>Username <span style="color:var(--danger)">*</span></label>
+        <input type="text" name="username" id="username" placeholder="3–30 chars, letters/digits/underscore" required autofocus/>
+        <ul class="req-list" id="username-reqs">
+          <li id="u-len">3 to 30 characters</li>
+          <li id="u-start">Starts with a letter</li>
+          <li id="u-chars">Only letters, digits, and underscores</li>
+        </ul>
+      </div>
+
+      <!-- Password -->
+      <div class="form-group">
+        <label>Password <span style="color:var(--danger)">*</span></label>
+        <input type="password" name="password" id="password" placeholder="Create a strong password" required/>
+        <div class="strength-bar"><div class="strength-fill" id="strength-fill"></div></div>
+        <ul class="req-list" id="password-reqs">
+          <li id="p-len">At least 8 characters</li>
+          <li id="p-upper">One uppercase letter (A–Z)</li>
+          <li id="p-lower">One lowercase letter (a–z)</li>
+          <li id="p-digit">One digit (0–9)</li>
+          <li id="p-special">One special character (!@#$%^&amp;* …)</li>
+        </ul>
+      </div>
+
+      <!-- Confirm Password -->
+      <div class="form-group">
+        <label>Confirm Password <span style="color:var(--danger)">*</span></label>
+        <input type="password" name="confirm" id="confirm" placeholder="Repeat password" required/>
+        <div class="field-hint" id="confirm-hint"></div>
+      </div>
+
+      <button type="submit" id="submit-btn" class="btn btn-primary btn-lg btn-full" style="margin-top:.5rem;">
+        Create Account →
+      </button>
+    </form>
+    {% endif %}
+
+    <p style="text-align:center;margin-top:1.5rem;color:var(--text2);font-size:.875rem;">
+      Already have an account? <a href="/login" style="color:var(--primary);font-weight:600;">Sign in</a>
+    </p>
+  </div>
+</div>
+
+<script src="/static/js/main.js"></script>
+<script>
+(function () {
+  const emailRe = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
+  const usernameRe = /^[a-zA-Z][a-zA-Z0-9_]{2,29}$/;
+  const specialRe  = /[!@#$%^&*()\-_=+\[\]{};:'",.\\<>?/|`~]/;
+  const strengthColors = ['#ef4444','#f97316','#eab308','#22c55e'];
+
+  function setReq(id, ok) {
+    const el = document.getElementById(id);
+    el.classList.toggle('ok',   ok === true);
+    el.classList.toggle('fail', ok === false);
+  }
+
+  /* ── Email ───────────────────────────────────── */
+  const emailInput = document.getElementById('email');
+  const emailHint  = document.getElementById('email-hint');
+  emailInput.addEventListener('input', () => {
+    const v = emailInput.value.trim();
+    if (!v) { emailInput.className = ''; emailHint.textContent = ''; return; }
+    if (emailRe.test(v)) {
+      emailInput.classList.add('input-ok');
+      emailInput.classList.remove('input-err');
+      emailHint.textContent = '✔ Valid email address';
+      emailHint.style.color = '#22c55e';
+    } else {
+      emailInput.classList.add('input-err');
+      emailInput.classList.remove('input-ok');
+      emailHint.textContent = 'Enter a valid address like name@domain.com';
+      emailHint.style.color = 'var(--danger)';
+    }
+  });
+
+  /* ── Username ────────────────────────────────── */
+  const unInput = document.getElementById('username');
+  unInput.addEventListener('input', () => {
+    const v = unInput.value;
+    setReq('u-len',   v.length >= 3 && v.length <= 30 ? true : v.length === 0 ? null : false);
+    setReq('u-start', v.length > 0 ? /^[a-zA-Z]/.test(v) : null);
+    setReq('u-chars', v.length > 0 ? /^[a-zA-Z0-9_]+$/.test(v) : null);
+    const ok = usernameRe.test(v);
+    unInput.classList.toggle('input-ok',  ok);
+    unInput.classList.toggle('input-err', v.length > 0 && !ok);
+  });
+
+  /* ── Password ────────────────────────────────── */
+  const pwInput = document.getElementById('password');
+  const sfill   = document.getElementById('strength-fill');
+  pwInput.addEventListener('input', () => {
+    const v = pwInput.value;
+    const hasLen     = v.length >= 8;
+    const hasUpper   = /[A-Z]/.test(v);
+    const hasLower   = /[a-z]/.test(v);
+    const hasDigit   = /\d/.test(v);
+    const hasSpecial = specialRe.test(v);
+
+    setReq('p-len',     v.length > 0 ? hasLen     : null);
+    setReq('p-upper',   v.length > 0 ? hasUpper   : null);
+    setReq('p-lower',   v.length > 0 ? hasLower   : null);
+    setReq('p-digit',   v.length > 0 ? hasDigit   : null);
+    setReq('p-special', v.length > 0 ? hasSpecial : null);
+
+    const score = [hasLen, hasUpper, hasLower, hasDigit, hasSpecial].filter(Boolean).length;
+    sfill.style.width      = v.length ? (score * 20) + '%' : '0';
+    sfill.style.background = v.length ? strengthColors[Math.min(score - 1, 3)] : '';
+
+    checkConfirm();
+  });
+
+  /* ── Confirm ─────────────────────────────────── */
+  const cfInput    = document.getElementById('confirm');
+  const confirmHint = document.getElementById('confirm-hint');
+  function checkConfirm() {
+    const v = cfInput.value;
+    if (!v) { cfInput.className = ''; confirmHint.textContent = ''; return; }
+    if (v === pwInput.value) {
+      cfInput.classList.add('input-ok');
+      cfInput.classList.remove('input-err');
+      confirmHint.textContent = '✔ Passwords match';
+      confirmHint.style.color = '#22c55e';
+    } else {
+      cfInput.classList.add('input-err');
+      cfInput.classList.remove('input-ok');
+      confirmHint.textContent = 'Passwords do not match';
+      confirmHint.style.color = 'var(--danger)';
+    }
+  }
+  cfInput.addEventListener('input', checkConfirm);
+
+  /* ── Form gate ───────────────────────────────── */
+  document.getElementById('signup-form').addEventListener('submit', function (e) {
+    const v  = pwInput.value;
+    const pwOk = v.length >= 8 && /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v) && specialRe.test(v);
+    const unOk = usernameRe.test(unInput.value);
+    const emOk = emailRe.test(emailInput.value.trim());
+    const cfOk = cfInput.value === v;
+    if (!unOk || !emOk || !pwOk || !cfOk) {
+      e.preventDefault();
+      // trigger visual feedback on all fields
+      unInput.dispatchEvent(new Event('input'));
+      emailInput.dispatchEvent(new Event('input'));
+      pwInput.dispatchEvent(new Event('input'));
+      cfInput.dispatchEvent(new Event('input'));
+    }
+  });
+})();
+</script>
+</body>
+</html>

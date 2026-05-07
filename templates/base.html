@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{% block title %}SecureTrack{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css"/>
+</head>
+<body>
+<div id="toast-container"></div>
+
+{% if role is defined and role %}
+<nav class="navbar">
+  <a href="/dashboard" class="nav-brand">
+    <div class="brand-icon">🔐</div>
+    SecureTrack
+  </a>
+
+  <!-- DB Switcher -->
+  <div class="db-switcher">
+    <span class="db-label">DB:</span>
+    <div class="db-dropdown">
+      <button class="db-current">{{ current_db }} ▾</button>
+      <div class="db-menu">
+        {% for d in databases %}
+        <a href="/switch_db/{{ d }}" class="db-item {% if d == current_db %}active{% endif %}">
+          🗄 {{ d }}
+        </a>
+        {% endfor %}
+        {% if 'manage_databases' in permissions %}
+        <hr style="margin:.25rem 0;border-color:var(--border)"/>
+        <a href="#" class="db-item db-new" onclick="openNewDbModal();return false;">＋ New Database</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="nav-links">
+    <a href="/dashboard" class="nav-link">📊 Dashboard</a>
+    <a href="/records"   class="nav-link">📋 Records</a>
+    <a href="/history"   class="nav-link">📜 History</a>
+    {% if 'manage_users' in permissions %}
+    <a href="/users"     class="nav-link">👥 Users</a>
+    {% endif %}
+  </div>
+  <div class="nav-right">
+    <span class="nav-user">{{ fullname or user }}</span>
+    <span class="role-badge role-{{ role }}">{{ role }}</span>
+    <a href="/logout" class="nav-logout">Logout</a>
+  </div>
+</nav>
+
+<!-- New DB Modal -->
+<div id="new-db-modal" class="modal-overlay">
+  <div class="modal-card">
+    <div class="modal-title">🗄 Create New Database</div>
+    <div class="form-group">
+      <label>Database Name</label>
+      <input type="text" id="new-db-name" placeholder="e.g. database_x" />
+      <div class="form-hint">Letters, numbers, hyphens and underscores only.</div>
+    </div>
+    <div style="display:flex;gap:.75rem;justify-content:flex-end;margin-top:1rem;">
+      <button class="btn btn-ghost" onclick="closeNewDbModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitNewDb()">Create</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<main class="main">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  SecureTrack v2 &nbsp;·&nbsp; DSA &amp; UId Project &nbsp;·&nbsp; Team 17 AIE B &nbsp;·&nbsp; 2026
+</footer>
+
+<script src="/static/js/main.js"></script>
+{% block scripts %}{% endblock %}
+<script>
+function openNewDbModal(){ Modal.open('new-db-modal'); }
+function closeNewDbModal(){ Modal.close('new-db-modal'); }
+function openModal(id){ Modal.open(id); }
+function closeModal(id){ Modal.close(id); }
+async function submitNewDb(){
+  const name = document.getElementById('new-db-name').value.trim();
+  if(!name){ showToast('Enter a database name','error'); return; }
+  const res = await fetch('/api/databases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+  const d = await res.json();
+  if(d.ok){ showToast(d.msg,'success'); setTimeout(()=>location.href='/switch_db/'+d.name, 800); }
+  else { showToast(d.msg,'error'); }
+}
+// DB dropdown toggle
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.db-current');
+  const menu = document.querySelector('.db-menu');
+  if(!menu) return;
+  if(btn){ menu.classList.toggle('open'); }
+  else if(!e.target.closest('.db-dropdown')){ menu.classList.remove('open'); }
+});
+</script>
+</body>
+</html>

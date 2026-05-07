@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — SecureTrack{% endblock %}
+{% block content %}
+
+<div class="page-header fade-up">
+  <h1>Dashboard</h1>
+  <p>Welcome back, <strong>{{ fullname or user }}</strong> &nbsp;·&nbsp;
+     <span class="role-badge role-{{ role }}">{{ role }}</span>
+     &nbsp;·&nbsp; <span style="color:var(--text2)">DB: <strong>{{ current_db }}</strong></span></p>
+</div>
+
+<div class="stats-grid fade-up-1">
+  <div class="stat-card" style="--stat-color:var(--primary)">
+    <div class="stat-icon">📋</div>
+    <div><div class="stat-value">{{ stats.total_records }}</div><div class="stat-label">Records (this DB)</div></div>
+  </div>
+  <div class="stat-card" style="--stat-color:var(--accent)">
+    <div class="stat-icon">🗄</div>
+    <div><div class="stat-value">{{ stats.total_databases }}</div><div class="stat-label">Databases</div></div>
+  </div>
+  <div class="stat-card" style="--stat-color:var(--success)">
+    <div class="stat-icon">👥</div>
+    <div><div class="stat-value">{{ stats.registered_users }}</div><div class="stat-label">Registered Users</div></div>
+  </div>
+  <div class="stat-card" style="--stat-color:var(--gold)">
+    <div class="stat-icon">↩</div>
+    <div><div class="stat-value">{{ stats.undo_stack_depth }}</div><div class="stat-label">Undo Stack</div></div>
+  </div>
+</div>
+
+<!-- ─── Admin Panel: Pending Permission Requests (admin only) ─── -->
+{% if 'manage_users' in permissions %}
+<div class="section-hdr fade-up-1" style="margin-top:1.5rem;">
+  <div>
+    <div class="section-title">🔔 Permission Requests</div>
+    <div class="section-sub">Review incoming requests from your child accounts</div>
+  </div>
+  <button class="btn btn-primary btn-sm" onclick="loadIncomingRequests()">Refresh</button>
+</div>
+<div id="incoming-requests-container" class="fade-up-1">
+  <div style="color:var(--text2);padding:.75rem 0;">Loading…</div>
+</div>
+{% endif %}
+
+<!-- ─── Child User Panel: My Admin & Permission Requests ─── -->
+{% if role in ['editor', 'viewer'] %}
+<div class="section-hdr fade-up-1" style="margin-top:1.5rem;">
+  <div>
+    <div class="section-title">👤 My Admin</div>
+    <div class="section-sub">The admin who manages your account</div>
+  </div>
+</div>
+<div id="my-admin-container" class="fade-up-1">
+  <div style="color:var(--text2);padding:.75rem 0;">Loading…</div>
+</div>
+
+<div class="section-hdr fade-up-2" style="margin-top:1.5rem;">
+  <div>
+    <div class="section-title">🔑 Request Extra Permission</div>
+    <div class="section-sub">Ask your admin for additional access</div>
+  </div>
+</div>
+<div class="fade-up-2" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:1.25rem;margin-bottom:1rem;">
+  <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-end;">
+    <div class="form-group" style="margin:0;flex:1;min-width:180px;">
+      <label>Permission</label>
+      <select id="req-permission">
+        <option value="create">create — Add new records</option>
+        <option value="update">update — Edit existing records</option>
+        <option value="delete">delete — Delete records</option>
+        <option value="view_history">view_history — See audit history</option>
+        <option value="manage_databases">manage_databases — Create/delete databases</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin:0;flex:2;min-width:200px;">
+      <label>Reason (optional)</label>
+      <input type="text" id="req-reason" placeholder="Why do you need this?" />
+    </div>
+    <button class="btn btn-primary" onclick="submitPermissionRequest()">Send Request</button>
+  </div>
+</div>
+
+<div class="section-hdr fade-up-3" style="margin-top:1.25rem;">
+  <div>
+    <div class="section-title">📋 My Requests</div>
+    <div class="section-sub">Track the status of your permission requests</div>
+  </div>
+  <button class="btn btn-ghost btn-sm" onclick="loadMyRequests()">Refresh</button>
+</div>
+<div id="my-requests-container" class="fade-up-3">
+  <div style="color:var(--text2);padding:.75rem 0;">Loading…</div>
+</div>
+{% endif %}
+
+<!-- Databases panel -->
+<div class="section-hdr fade-up-2" style="margin-top:1.5rem;">
+  <div><div class="section-title">🗄 Databases</div><div class="section-sub">Switch between isolated databases</div></div>
+  {% if 'manage_databases' in permissions %}
+  <button class="btn btn-primary btn-sm" onclick="openNewDbModal()">＋ New Database</button>
+  {% endif %}
+</div>
+<div class="db-cards fade-up-2">
+  {% for d in databases %}
+  <div class="db-card {% if d == current_db %}active{% endif %}">
+    <div class="db-card-icon">🗄</div>
+    <div class="db-card-name">{{ d }}</div>
+    {% if d == current_db %}
+    <span class="badge badge-blue">active</span>
+    {% else %}
+    <a href="/switch_db/{{ d }}" class="btn btn-ghost btn-sm">Switch</a>
+    {% endif %}
+    {% if 'manage_databases' in permissions and d != 'default' %}
+    <button class="btn btn-danger btn-sm" onclick="deleteDb('{{ d }}')">🗑</button>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<div class="section-hdr fade-up-3">
+  <div><div class="section-title">Quick Actions</div></div>
+</div>
+<div class="action-grid fade-up-3">
+  <a href="/records" class="action-card"><span class="action-icon">📋</span>View Records</a>
+  {% if 'create' in permissions %}
+  <a href="/records" class="action-card"><span class="action-icon">➕</span>Add Record</a>
+  {% endif %}
+  <a href="/history" class="action-card"><span class="action-icon">📜</span>History</a>
+  {% if 'manage_users' in permissions %}
+  <a href="/users" class="action-card"><span class="action-icon">👥</span>Manage Users</a>
+  {% endif %}
+</div>
+
+<div class="section-hdr fade-up-4">
+  <div><div class="section-title">Recent Records</div><div class="section-sub">Last 5 in {{ current_db }}</div></div>
+  <a href="/records" class="btn btn-ghost btn-sm">View All →</a>
+</div>
+<div class="table-wrap fade-up-4">
+  <table class="tbl">
+    <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Data</th><th>Created By</th><th>Created At</th></tr></thead>
+    <tbody>
+      {% if recent %}
+        {% for r in recent %}
+        <tr>
+          <td><code>{{ r.id }}</code></td>
+          <td><strong>{{ r.name }}</strong></td>
+          <td>{{ r.email }}</td>
+          <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ r.data }}</td>
+          <td><span class="badge badge-blue">{{ r.created_by }}</span></td>
+          <td style="color:var(--text2);font-size:.8rem;">{{ r.created_at }}</td>
+        </tr>
+        {% endfor %}
+      {% else %}
+        <tr><td colspan="6" class="empty-row">No records yet. <a href="/records">Add one →</a></td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function deleteDb(name){
+  if(!confirm(`Delete database "${name}"? This cannot be undone.`)) return;
+  const res = await fetch(`/api/databases/${name}`,{method:'DELETE'});
+  const d = await res.json();
+  if(d.ok){ showToast(d.msg,'success'); setTimeout(()=>location.reload(),800); }
+  else { showToast(d.msg,'error'); }
+}
+
+// ── My Admin Info (child users) ───────────────────────────
+async function loadMyAdmin() {
+  const cont = document.getElementById('my-admin-container');
+  if (!cont) return;
+  const res = await fetch('/api/my_admin');
+  const d = await res.json();
+  if (!d.ok || !d.admin) {
+    cont.innerHTML = '<div style="color:var(--text2);padding:.5rem 0;">No admin assigned (self-registered account).</div>';
+    return;
+  }
+  const a = d.admin;
+  cont.innerHTML = `
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;display:flex;gap:1rem;align-items:center;">
+      <div style="font-size:2rem;">👑</div>
+      <div>
+        <div style="font-weight:600;font-size:1rem;">${a.full_name || a.username}</div>
+        <div style="color:var(--text2);font-size:.85rem;">@${a.username} &nbsp;·&nbsp; ${a.email || 'no email'}</div>
+        <div style="margin-top:.25rem;"><span class="role-badge role-${a.role}">${a.role}</span></div>
+      </div>
+    </div>`;
+}
+
+// ── Submit Permission Request ─────────────────────────────
+async function submitPermissionRequest() {
+  const permission = document.getElementById('req-permission').value;
+  const reason = document.getElementById('req-reason').value.trim();
+  const res = await fetch('/api/permission_requests', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({permission, reason})
+  });
+  const d = await res.json();
+  showToast(d.msg, d.ok ? 'success' : 'error');
+  if (d.ok) { document.getElementById('req-reason').value = ''; loadMyRequests(); }
+}
+
+// ── My Requests ───────────────────────────────────────────
+async function loadMyRequests() {
+  const cont = document.getElementById('my-requests-container');
+  if (!cont) return;
+  const res = await fetch('/api/permission_requests/mine');
+  const d = await res.json();
+  if (!d.requests || d.requests.length === 0) {
+    cont.innerHTML = '<div style="color:var(--text2);padding:.5rem 0;">No requests yet.</div>';
+    return;
+  }
+  const statusColors = { pending:'var(--gold)', approved:'var(--success)', denied:'var(--danger)' };
+  const statusIcons  = { pending:'⏳', approved:'✅', denied:'❌' };
+  cont.innerHTML = `<div class="table-wrap"><table class="tbl">
+    <thead><tr><th>Permission</th><th>Reason</th><th>Status</th><th>Requested</th><th>Resolved</th></tr></thead>
+    <tbody>
+    ${d.requests.map(r => `<tr>
+      <td><code>${r.permission}</code></td>
+      <td style="color:var(--text2)">${r.reason || '—'}</td>
+      <td><span style="color:${statusColors[r.status]};font-weight:600;">${statusIcons[r.status]} ${r.status}</span></td>
+      <td style="color:var(--text2);font-size:.8rem;">${r.created_at.slice(0,16)}</td>
+      <td style="color:var(--text2);font-size:.8rem;">${r.resolved_at ? r.resolved_at.slice(0,16) : '—'}</td>
+    </tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+// ── Incoming Requests (admin) ─────────────────────────────
+async function loadIncomingRequests() {
+  const cont = document.getElementById('incoming-requests-container');
+  if (!cont) return;
+  const res = await fetch('/api/permission_requests/incoming');
+  const d = await res.json();
+  if (!d.requests || d.requests.length === 0) {
+    cont.innerHTML = '<div style="color:var(--text2);padding:.5rem 0;">No incoming requests.</div>';
+    return;
+  }
+  const pending = d.requests.filter(r => r.status === 'pending');
+  const resolved = d.requests.filter(r => r.status !== 'pending');
+  let html = '';
+  if (pending.length) {
+    html += `<div style="font-weight:600;margin-bottom:.5rem;color:var(--gold);">⏳ Pending (${pending.length})</div>`;
+    html += `<div style="display:flex;flex-direction:column;gap:.75rem;margin-bottom:1rem;">`;
+    pending.forEach(r => {
+      html += `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.5rem;">
+          <div>
+            <span style="font-weight:600;">@${r.requester}</span> requests
+            <code style="background:var(--surface3);padding:.1rem .4rem;border-radius:4px;">${r.permission}</code>
+            ${r.reason ? `<div style="color:var(--text2);font-size:.85rem;margin-top:.25rem;">Reason: ${r.reason}</div>` : ''}
+            <div style="color:var(--text2);font-size:.75rem;margin-top:.25rem;">${r.created_at.slice(0,16)}</div>
+          </div>
+          <div style="display:flex;gap:.5rem;">
+            <button class="btn btn-primary btn-sm" onclick="resolveRequest(${r.id},'approve')">✅ Approve</button>
+            <button class="btn btn-danger btn-sm" onclick="resolveRequest(${r.id},'deny')">❌ Deny</button>
+          </div>
+        </div>
+      </div>`;
+    });
+    html += '</div>';
+  }
+  if (resolved.length) {
+    html += `<details><summary style="cursor:pointer;color:var(--text2);font-size:.85rem;">Show ${resolved.length} resolved</summary>`;
+    html += `<div class="table-wrap" style="margin-top:.5rem;"><table class="tbl">
+      <thead><tr><th>From</th><th>Permission</th><th>Status</th><th>Resolved</th></tr></thead><tbody>`;
+    resolved.forEach(r => {
+      const col = r.status === 'approved' ? 'var(--success)' : 'var(--danger)';
+      html += `<tr>
+        <td>@${r.requester}</td>
+        <td><code>${r.permission}</code></td>
+        <td style="color:${col};font-weight:600;">${r.status}</td>
+        <td style="color:var(--text2);font-size:.8rem;">${r.resolved_at ? r.resolved_at.slice(0,16) : '—'}</td>
+      </tr>`;
+    });
+    html += '</tbody></table></div></details>';
+  }
+  cont.innerHTML = html;
+}
+
+async function resolveRequest(id, action) {
+  const res = await fetch(`/api/permission_requests/${id}/resolve`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({action})
+  });
+  const d = await res.json();
+  showToast(d.msg, d.ok ? 'success' : 'error');
+  if (d.ok) loadIncomingRequests();
+}
+
+// ── Init ──────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  loadMyAdmin && loadMyAdmin();
+  loadMyRequests && loadMyRequests();
+  loadIncomingRequests && loadIncomingRequests();
+});
+</script>
+{% endblock %}

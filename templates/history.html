@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}History — SecureTrack{% endblock %}
+{% block content %}
+
+<div class="page-header fade-up">
+  <h1>Modification History <span style="color:var(--text2);font-size:1rem;font-weight:400;">— {{ current_db }}</span></h1>
+</div>
+
+{% if all_records %}
+<div class="table-wrap fade-up-1">
+  {% for r in all_records %}
+  <div class="card" style="margin-bottom:1.25rem;">
+    <div class="card-title">
+      <code style="font-size:.85rem;">{{ r.id }}</code> &nbsp;
+      <strong>{{ r.name }}</strong>
+      <span style="color:var(--text2);font-size:.8rem;margin-left:.5rem;">{{ r.email }}</span>
+      <button class="btn btn-ghost btn-sm" style="margin-left:auto;"
+        onclick="loadHistory('{{ r.id }}', this)">Load History ▾</button>
+    </div>
+    <div id="hist-{{ r.id }}" style="display:none;margin-top:.75rem;"></div>
+  </div>
+  {% endfor %}
+{% else %}
+  <div class="empty-row">No records found.</div>
+{% endif %}
+
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/history.js"></script>
+<script>
+// Pass current_db to JS
+window._currentDb = "{{ current_db }}";
+</script>
+{% endblock %}

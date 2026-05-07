@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign In — SecureTrack</title>
+  <link rel="stylesheet" href="/static/css/style.css"/>
+</head>
+<body>
+<div id="toast-container"></div>
+<div class="login-page">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-icon">🔐</div>
+      <h1>SecureTrack</h1>
+      <p>Secure Data Tracking &amp; Management Platform</p>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-error" style="margin-bottom:1.25rem;">✕ &nbsp;{{ error }}</div>
+    {% endif %}
+
+    <form id="login-form" method="POST" action="/login" novalidate>
+      <div class="form-group">
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" placeholder="Enter your username" required autofocus/>
+      </div>
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" placeholder="Enter your password" required/>
+      </div>
+      <button type="submit" class="btn btn-primary btn-lg btn-full" style="margin-top:.5rem;">
+        Sign In →
+      </button>
+    </form>
+
+    <p style="text-align:center;margin-top:1.25rem;color:var(--text2);font-size:.875rem;">
+      New here? <a href="/signup" style="color:var(--primary);font-weight:600;">Create an account</a>
+    </p>
+
+    <div class="login-hints">
+      <p>Demo Accounts</p>
+      <div class="hint-row"><code>admin</code> / <code>admin123</code><span class="role-badge role-admin" style="margin-left:auto;">admin</span></div>
+      <div class="hint-row"><code>editor1</code> / <code>editor123</code><span class="role-badge role-editor" style="margin-left:auto;">editor</span></div>
+      <div class="hint-row"><code>viewer1</code> / <code>viewer123</code><span class="role-badge role-viewer" style="margin-left:auto;">viewer</span></div>
+    </div>
+  </div>
+</div>
+<script src="/static/js/main.js"></script>
+</body>
+</html>

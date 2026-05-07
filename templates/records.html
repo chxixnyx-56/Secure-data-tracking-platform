@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Records — SecureTrack{% endblock %}
+{% block content %}
+
+<div class="page-header fade-up">
+  <h1>Records <span style="color:var(--text2);font-size:1rem;font-weight:400;">— {{ current_db }}</span></h1>
+  <div style="display:flex;gap:.75rem;align-items:center;">
+    {% if 'update' in permissions %}
+    <button class="btn btn-ghost btn-sm" onclick="undoLast()">↩ Undo</button>
+    {% endif %}
+    {% if 'create' in permissions %}
+    <button class="btn btn-primary btn-sm" onclick="openModal('create-modal')">＋ Add Record</button>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Search -->
+<div class="search-bar fade-up-1">
+  <input type="text" id="search-input" placeholder="Search records…" oninput="searchRecords(this.value)"/>
+</div>
+
+<!-- Records Table -->
+<div class="table-wrap fade-up-2" id="records-container">
+  <table class="tbl" id="records-table">
+    <thead>
+      <tr>
+        <th>ID</th><th>Name</th><th>Email</th><th>Data</th>
+        <th>Files</th><th>Created By</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="records-tbody">
+      <tr><td colspan="7" class="empty-row">Loading…</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Create Modal -->
+<div id="create-modal" class="modal-overlay">
+  <div class="modal-card" style="width:560px;max-width:95vw;">
+    <div class="modal-title">➕ Add New Record</div>
+    <div class="form-group">
+      <label>Name <span style="color:var(--danger)">*</span></label>
+      <input type="text" id="c-name" placeholder="Full name"/>
+    </div>
+    <div class="form-group">
+      <label>Email <span style="color:var(--danger)">*</span></label>
+      <input type="email" id="c-email" placeholder="email@example.com"/>
+      <div style="font-size:.78rem;margin-top:.25rem;" id="c-email-hint"></div>
+    </div>
+    <div class="form-group">
+      <label>Data / Notes</label>
+      <textarea id="c-data" rows="3" placeholder="Any notes or data…"></textarea>
+    </div>
+
+    <!-- ── File upload inside create modal ── -->
+    <div class="form-group">
+      <label>Attach Files <span style="color:var(--text2);font-size:.8rem;font-weight:400;">(optional — any type, max 50 MB each)</span></label>
+      <div class="upload-zone" id="create-upload-zone" style="padding:1rem 1.25rem;"
+           ondragover="event.preventDefault();this.classList.add('drag')"
+           ondragleave="this.classList.remove('drag')"
+           ondrop="handleCreateDrop(event)">
+        <div class="upload-icon" style="font-size:1.5rem;">📂</div>
+        <div style="font-size:.9rem;">Drag &amp; drop files here, or
+          <label for="c-file-input" style="color:var(--primary);cursor:pointer;font-weight:600;">browse</label>
+        </div>
+        <input type="file" id="c-file-input" style="display:none;" multiple onchange="addCreateFiles(this.files)"/>
+      </div>
+
+      <!-- Staged file list -->
+      <div id="c-file-list" style="margin-top:.5rem;display:flex;flex-direction:column;gap:.35rem;"></div>
+    </div>
+    <!-- ── end file upload ── -->
+
+    <div style="display:flex;gap:.75rem;justify-content:flex-end;margin-top:1rem;">
+      <button class="btn btn-ghost" onclick="cancelCreate()">Cancel</button>
+      <button class="btn btn-primary" onclick="createRecord()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Modal -->
+<div id="edit-modal" class="modal-overlay">
+  <div class="modal-card" style="width:560px;max-width:95vw;">
+    <div class="modal-title">✏️ Edit Record</div>
+    <input type="hidden" id="e-record-id"/>
+
+    <!-- Record fields -->
+    <div class="form-group">
+      <label>Name <span style="color:var(--danger)">*</span></label>
+      <input type="text" id="e-name" placeholder="Full name"/>
+    </div>
+    <div class="form-group">
+      <label>Email <span style="color:var(--danger)">*</span></label>
+      <input type="email" id="e-email" placeholder="email@example.com"/>
+      <div style="font-size:.78rem;margin-top:.25rem;" id="e-email-hint"></div>
+    </div>
+    <div class="form-group">
+      <label>Data / Notes</label>
+      <textarea id="e-data" rows="3" placeholder="Any notes or data…"></textarea>
+    </div>
+
+    <!-- File replacement section -->
+    <div class="form-group" id="e-files-section">
+      <label>Replace / Add Files <span style="color:var(--text2);font-size:.8rem;font-weight:400;">(optional — re-upload a file to create a new version)</span></label>
+      <div class="upload-zone" id="edit-upload-zone" style="padding:.85rem 1.25rem;"
+           ondragover="event.preventDefault();this.classList.add('drag')"
+           ondragleave="this.classList.remove('drag')"
+           ondrop="handleEditDrop(event)">
+        <div class="upload-icon" style="font-size:1.4rem;">📂</div>
+        <div style="font-size:.88rem;">Drag &amp; drop files here, or
+          <label for="e-file-input" style="color:var(--primary);cursor:pointer;font-weight:600;">browse</label>
+        </div>
+        <input type="file" id="e-file-input" style="display:none;" multiple onchange="addEditFiles(this.files)"/>
+      </div>
+      <div id="e-file-list" style="margin-top:.5rem;display:flex;flex-direction:column;gap:.35rem;"></div>
+      <div id="e-upload-status" style="margin:.35rem 0;min-height:20px;font-size:.82rem;"></div>
+    </div>
+
+    <div style="display:flex;gap:.75rem;justify-content:flex-end;margin-top:1rem;">
+      <button class="btn btn-ghost" onclick="cancelEdit()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Files Modal -->
+<div id="files-modal" class="modal-overlay">
+  <div class="modal-card" style="width:600px;max-width:95vw;">
+    <div class="modal-title">📎 Files — <span id="files-record-name"></span></div>
+    <input type="hidden" id="files-record-id"/>
+
+    <!-- Upload area -->
+    <div class="upload-zone" id="upload-zone"
+         ondragover="event.preventDefault();this.classList.add('drag')"
+         ondragleave="this.classList.remove('drag')"
+         ondrop="handleDrop(event)">
+      <div class="upload-icon">📂</div>
+      <div>Drag &amp; drop files here, or <label for="file-input" style="color:var(--primary);cursor:pointer;font-weight:600;">browse</label></div>
+      <div style="font-size:.8rem;color:var(--text2);margin-top:.25rem;">Any file type accepted (PDF, Excel, Word, CSV, images, ZIP, and more). Max 50 MB.</div>
+      <input type="file" id="file-input" style="display:none;" onchange="uploadFile(this.files[0])"/>
+    </div>
+    <div id="upload-status" style="margin:.5rem 0;min-height:24px;font-size:.875rem;"></div>
+
+    <!-- File list -->
+    <div id="files-list" style="margin-top:.5rem;">
+      <div style="color:var(--text2);font-size:.85rem;">Loading files…</div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;margin-top:1rem;">
+      <button class="btn btn-ghost" onclick="closeModal('files-modal')">Close</button>
+    </div>
+  </div>
+</div>
+
+<style>
+.staged-file {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .4rem .6rem;
+  background: var(--surface2, #f4f4f5);
+  border-radius: 6px;
+  font-size: .82rem;
+}
+.staged-file .sf-name { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.staged-file .sf-size { color: var(--text2); flex-shrink: 0; }
+.staged-file .sf-remove { cursor: pointer; color: var(--danger); flex-shrink: 0; font-size: 1rem; line-height: 1; background: none; border: none; padding: 0; }
+</style>
+
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/records.js"></script>
+{% endblock %}
