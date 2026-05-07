@@ -185,7 +185,21 @@ class DatabaseEngine:
         if not action:
             return None, "Nothing to undo"
         ts = _now()
-        self.store.update_field(action["record_id"], action["field"], action["old_value"])
+        # Handle undo of a record deletion — restore the record
+        if action.get("field") == "__deleted__":
+            record_id = action["record_id"]
+            # Restore in-memory store
+            idx = self.store._id_index.get(record_id)
+            if idx is not None:
+                self.store._records[idx]["deleted"] = False
+            # Restore in database
+            db.restore_record(self.db_name, record_id)
+            self._add_history(record_id, "__restored__", True, False, username, ts)
+            return action, "Undo successful: record restored"
+        # Handle undo of a field edit
+        ok, _ = self.store.update_field(action["record_id"], action["field"], action["old_value"])
+        if not ok:
+            return None, "Cannot undo: record no longer exists"
         db.update_record_field(self.db_name, action["record_id"], action["field"], action["old_value"])
         self._add_history(
             action["record_id"], action["field"],
@@ -194,8 +208,21 @@ class DatabaseEngine:
         return action, "Undo successful"
 
     def delete_record(self, username, record_id):
+        record = self.store.get_by_id(record_id)
+        if not record:
+            raise KeyError(f"Record '{record_id}' not found.")
         if not self.store.delete(record_id):
             raise KeyError(f"Record '{record_id}' not found.")
+        # Push to undo stack so deletion can be reversed
+        self.undo_stack.push({
+            "record_id": record_id,
+            "field": "__deleted__",
+            "old_value": False,
+            "new_value": True,
+            "by": username,
+            "at": _now(),
+            "snapshot": record,
+        })
         db.soft_delete_record(self.db_name, record_id)
         self._add_history(record_id, "__deleted__", False, True, username, _now())
         return True
@@ -318,6 +345,9 @@ class SecureDataPlatform:
 
     def _engine(self, db_name):
         if db_name not in self._engines:
+            # Fall back to default instead of crashing (e.g. stale session)
+            if "default" in self._engines:
+                return self._engines["default"]
             raise KeyError(f"Database '{db_name}' not found.")
         return self._engines[db_name]
 

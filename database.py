@@ -36,8 +36,8 @@ def init_users_db():
                 full_name   TEXT DEFAULT '',
                 email       TEXT DEFAULT '',
                 active      INTEGER DEFAULT 1,
-                created_at  TEXT DEFAULT (datetime('now')),
-                created_by  TEXT DEFAULT NULL
+                created_by  TEXT DEFAULT '',
+                created_at  TEXT DEFAULT (datetime('now'))
             );
             CREATE TABLE IF NOT EXISTS permission_requests (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,9 +46,16 @@ def init_users_db():
                 permission  TEXT NOT NULL,
                 reason      TEXT DEFAULT '',
                 status      TEXT DEFAULT 'pending',
-                created_at  TEXT DEFAULT (datetime('now')),
                 resolved_at TEXT DEFAULT NULL,
-                resolved_by TEXT DEFAULT NULL
+                resolved_by TEXT DEFAULT NULL,
+                created_at  TEXT DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS user_permissions (
+                username    TEXT NOT NULL,
+                permission  TEXT NOT NULL,
+                granted_by  TEXT NOT NULL,
+                granted_at  TEXT DEFAULT (datetime('now')),
+                PRIMARY KEY (username, permission)
             );
         """)
     # seed defaults if empty
@@ -56,12 +63,12 @@ def init_users_db():
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if count == 0:
             for u in [
-                ("admin",   "admin123",   "admin",  "Admin User",   "admin@platform.com",  None),
-                ("editor1", "editor123",  "editor", "Alice Editor", "alice@platform.com",  "admin"),
-                ("viewer1", "viewer123",  "viewer", "Bob Viewer",   "bob@platform.com",    "admin"),
+                ("admin",   "admin123",   "admin",  "Admin User",   "admin@platform.com"),
+                ("editor1", "editor123",  "editor", "Alice Editor", "alice@platform.com"),
+                ("viewer1", "viewer123",  "viewer", "Bob Viewer",   "bob@platform.com"),
             ]:
                 conn.execute(
-                    "INSERT OR IGNORE INTO users(username,password,role,full_name,email,created_by) VALUES(?,?,?,?,?,?)", u
+                    "INSERT OR IGNORE INTO users(username,password,role,full_name,email) VALUES(?,?,?,?,?)", u
                 )
 
 
@@ -77,7 +84,7 @@ def all_users():
     return [dict(r) for r in rows]
 
 
-def register_user(username, password, role, full_name, email, created_by=None):
+def register_user(username, password, role, full_name, email, created_by=""):
     try:
         with _connect(USERS_DB) as conn:
             conn.execute(
@@ -92,6 +99,24 @@ def register_user(username, password, role, full_name, email, created_by=None):
 def update_user_password(username, new_password):
     with _connect(USERS_DB) as conn:
         conn.execute("UPDATE users SET password=? WHERE username=?", (new_password, username))
+
+# database.py — Add this in the "Users DB helpers" section
+
+def delete_user(username):
+    """
+    Permanently delete a user from the central users database and 
+    remove their associated permission requests.
+    """
+    try:
+        with _connect(USERS_DB) as conn:
+            # Delete the user record from the users table
+            conn.execute("DELETE FROM users WHERE username=?", (username,))
+            
+            # Delete any permission requests associated with this requester
+            conn.execute("DELETE FROM permission_requests WHERE requester=?", (username,))
+        return True, f"User '{username}' deleted successfully."
+    except Exception as e:
+        return False, str(e)
 
 
 # ── Per-database helpers ──────────────────────────────────
@@ -178,6 +203,11 @@ def update_record_field(db_name, record_id, field, new_value):
 def soft_delete_record(db_name, record_id):
     with _connect(db_path(db_name)) as conn:
         conn.execute("UPDATE records SET deleted=1 WHERE id=?", (record_id,))
+
+
+def restore_record(db_name, record_id):
+    with _connect(db_path(db_name)) as conn:
+        conn.execute("UPDATE records SET deleted=0 WHERE id=?", (record_id,))
 
 
 def load_all_records(db_name):
@@ -283,20 +313,40 @@ def get_attachment_version_history(db_name, att_id):
             (root["record_id"], root["filename"])
         ).fetchall()
     return [dict(r) for r in rows]
+# database.py — Final additions for user deletion
 
-
-# ── Permission Requests ───────────────────────────────────
+def delete_user(username):
+    """
+    Permanently delete a user from the central users database and 
+    remove their associated permission history/requests.
+    """
+    try:
+        with _connect(USERS_DB) as conn:
+            # 1. Remove the user from the users table
+            conn.execute("DELETE FROM users WHERE username=?", (username,))
+            
+            # 2. Clean up any permission requests associated with this user
+            conn.execute("DELETE FROM permission_requests WHERE requester=?", (username,))
+            
+            # 3. Optional: Clean up requests where this user was the admin
+            conn.execute("DELETE FROM permission_requests WHERE admin=?", (username,))
+            
+        return True, f"User '{username}' has been completely removed from the system."
+    except Exception as e:
+        return False, str(e)
+    
+    # database.py — Final additions for Permission Requests
 
 def create_permission_request(requester, admin, permission, reason=""):
+    """Inserts a new pending request into the central users database."""
     with _connect(USERS_DB) as conn:
         conn.execute(
-            "INSERT INTO permission_requests(requester,admin,permission,reason) VALUES(?,?,?,?)",
+            "INSERT INTO permission_requests(requester, admin, permission, reason) VALUES(?,?,?,?)",
             (requester, admin, permission, reason)
         )
-        return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-
 
 def get_permission_requests_for_admin(admin):
+    """Retrieves all requests (pending and resolved) sent to a specific admin."""
     with _connect(USERS_DB) as conn:
         rows = conn.execute(
             "SELECT * FROM permission_requests WHERE admin=? ORDER BY created_at DESC",
@@ -304,8 +354,8 @@ def get_permission_requests_for_admin(admin):
         ).fetchall()
     return [dict(r) for r in rows]
 
-
 def get_permission_requests_for_user(requester):
+    """Retrieves all requests sent by a specific user to track their status."""
     with _connect(USERS_DB) as conn:
         rows = conn.execute(
             "SELECT * FROM permission_requests WHERE requester=? ORDER BY created_at DESC",
@@ -313,35 +363,45 @@ def get_permission_requests_for_user(requester):
         ).fetchall()
     return [dict(r) for r in rows]
 
-
 def resolve_permission_request(req_id, status, resolved_by):
+    """Updates a request to 'approved' or 'denied' and sets the resolution timestamp."""
     from datetime import datetime
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with _connect(USERS_DB) as conn:
         conn.execute(
             "UPDATE permission_requests SET status=?, resolved_at=?, resolved_by=? WHERE id=?",
-            (status, datetime.utcnow().isoformat(), resolved_by, req_id)
+            (status, now, resolved_by, req_id)
         )
 
+def grant_user_permission(username, permission, granted_by):
+    """Persists an extra permission for a user in the database."""
+    with _connect(USERS_DB) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO user_permissions(username, permission, granted_by) VALUES(?,?,?)",
+            (username, permission, granted_by)
+        )
 
-def get_children_of_admin(admin_username):
-    """Return all users created by this admin."""
+def get_user_extra_permissions(username):
+    """Returns the set of extra permissions granted to a user."""
     with _connect(USERS_DB) as conn:
         rows = conn.execute(
-            "SELECT username,role,full_name,email,active,created_at,created_by FROM users WHERE created_by=?",
-            (admin_username,)
+            "SELECT permission FROM user_permissions WHERE username=?", (username,)
+        ).fetchall()
+    return {row["permission"] for row in rows}
+
+def revoke_user_permission(username, permission):
+    """Removes a granted extra permission from a user."""
+    with _connect(USERS_DB) as conn:
+        conn.execute(
+            "DELETE FROM user_permissions WHERE username=? AND permission=?",
+            (username, permission)
+        )
+
+def get_all_user_permissions(username):
+    """Returns full rows of extra permissions for a user (with granted_by, granted_at)."""
+    with _connect(USERS_DB) as conn:
+        rows = conn.execute(
+            "SELECT permission, granted_by, granted_at FROM user_permissions WHERE username=? ORDER BY granted_at DESC",
+            (username,)
         ).fetchall()
     return [dict(r) for r in rows]
-
-
-def update_user_role(username, new_role):
-    with _connect(USERS_DB) as conn:
-        conn.execute("UPDATE users SET role=? WHERE username=?", (new_role, username))
-
-
-def get_pending_request_count_for_admin(admin):
-    with _connect(USERS_DB) as conn:
-        count = conn.execute(
-            "SELECT COUNT(*) FROM permission_requests WHERE admin=? AND status='pending'",
-            (admin,)
-        ).fetchone()[0]
-    return count

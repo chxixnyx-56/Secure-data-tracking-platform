@@ -9,6 +9,7 @@ from flask import (Flask, render_template, request, redirect,
 import sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 from platform_engine import SecureDataPlatform, validate_username, validate_email, validate_password
+import database as db_module
 
 app = Flask(__name__)
 app.secret_key = "securetrack_v2_2026"
@@ -33,7 +34,12 @@ def api_guard():
     return None
 
 def current_db():
-    return session.get("current_db", platform.list_databases()[0])
+    db = session.get("current_db", None)
+    available = platform.list_databases()
+    if not db or db not in available:
+        db = available[0] if available else "default"
+        session["current_db"] = db
+    return db
 
 
 # ─── Auth Pages ──────────────────────────────────────────
@@ -106,11 +112,14 @@ def dashboard():
     stats = platform.stats(current_db())
     recent = list(reversed(platform.get_records(me(), current_db())))[:5]
     dbs = platform.list_databases()
+    all_users = platform.rbac.all_users()
+    admins = [u for u in all_users if u["role"] == "admin"]
     return render_template("dashboard.html",
         user=me(), role=session.get("role"),
         fullname=session.get("fullname"),
         stats=stats, recent=recent, permissions=perms,
-        databases=dbs, current_db=current_db())
+        databases=dbs, current_db=current_db(),
+        admins=admins)
 
 
 @app.route("/switch_db/<db_name>")
@@ -388,60 +397,99 @@ def api_me():
         "current_db": current_db(),
     })
 
-
-import database as db_module
-
-# ─── API: Permission Requests ─────────────────────────────
-
-@app.route("/api/my_admin")
-def api_my_admin():
+@app.route("/api/users/<username>", methods=["DELETE"])
+def api_delete_user(username):
     r = api_guard()
     if r: return r
-    admin_username = platform.rbac.get_parent_admin(me())
-    if not admin_username:
-        return jsonify({"ok": True, "admin": None})
-    admin = platform.rbac.get_user(admin_username)
-    return jsonify({"ok": True, "admin": admin})
+    
+    # Authorization Check: Only users with 'manage_users' permission
+    if not platform.rbac.has_permission(me(), "manage_users"):
+        return jsonify({"ok": False, "msg": "No permission to delete users."}), 403
+    
+    # Security Check: Prevent self-deletion
+    if username == me():
+        return jsonify({"ok": False, "msg": "Security policy: You cannot delete your own account."}), 400
+    
+    # Safety Check: Protect the root admin account
+    if username == "admin":
+        return jsonify({"ok": False, "msg": "The root admin account cannot be deleted."}), 400
+
+    # Execute deletion through the RBAC Manager
+    ok, msg = platform.rbac.delete_user(username)
+    return jsonify({"ok": ok, "msg": msg})
 
 
 @app.route("/api/permission_requests", methods=["POST"])
 def api_create_permission_request():
+    """Endpoint for Viewers/Editors to request elevated access."""
     r = api_guard()
     if r: return r
+    
     body = request.get_json()
     permission = (body.get("permission", "") or "").strip()
     reason = (body.get("reason", "") or "").strip()
 
-    admin_username = platform.rbac.get_parent_admin(me())
+    # Use admin selected by the user in the UI, fall back to parent admin
+    admin_username = (body.get("admin", "") or "").strip()
     if not admin_username:
-        return jsonify({"ok": False, "msg": "You have no parent admin to request from."}), 400
+        admin_username = platform.rbac.get_parent_admin(me())
+    if not admin_username:
+        return jsonify({"ok": False, "msg": "Please select an admin to send the request to."}), 400
 
-    from rbac import ALL_GRANTABLE_PERMISSIONS
-    if permission not in ALL_GRANTABLE_PERMISSIONS:
-        return jsonify({"ok": False, "msg": f"Invalid permission '{permission}'."}), 400
+    # Verify the selected admin actually exists and has admin role
+    admin_user = platform.rbac.get_user(admin_username)
+    if not admin_user or admin_user.get("role") != "admin":
+        return jsonify({"ok": False, "msg": f"'{admin_username}' is not a valid admin."}), 400
 
-    # Check if already has this permission
-    if platform.rbac.has_permission(me(), permission):
-        return jsonify({"ok": False, "msg": "You already have this permission."}), 400
-
-    # Check for existing pending request
+    # Prevent duplicate pending requests for the same permission
     existing = db_module.get_permission_requests_for_user(me())
-    for req in existing:
-        if req["permission"] == permission and req["status"] == "pending":
-            return jsonify({"ok": False, "msg": "You already have a pending request for this permission."}), 400
+    if any(req["permission"] == permission and req["status"] == "pending" for req in existing):
+        return jsonify({"ok": False, "msg": "You already have a pending request for this."}), 400
 
+    # Save request to the users database
     db_module.create_permission_request(me(), admin_username, permission, reason)
     return jsonify({"ok": True, "msg": f"Permission request for '{permission}' sent to {admin_username}."})
 
 
 @app.route("/api/permission_requests/mine")
 def api_my_requests():
+    """Endpoint for users to track their own request status."""
     r = api_guard()
     if r: return r
+    # Retrieve requests from the database
     reqs = db_module.get_permission_requests_for_user(me())
     return jsonify({"ok": True, "requests": reqs})
 
 
+@app.route("/api/permission_requests/<int:req_id>/resolve", methods=["POST"])
+def api_resolve_permission_request(req_id):
+    """Endpoint for Admins to approve or deny a pending request."""
+    r = api_guard()
+    if r: return r
+    if not platform.rbac.has_permission(me(), "manage_users"):
+        return jsonify({"ok": False, "msg": "No permission."}), 403
+
+    body = request.get_json()
+    action = (body.get("action", "") or "").strip()  # "approve" or "deny"
+    
+    # Get the request details from DB
+    incoming = db_module.get_permission_requests_for_admin(me())
+    req = next((x for x in incoming if x["id"] == req_id), None)
+    
+    if not req or req["status"] != "pending":
+        return jsonify({"ok": False, "msg": "Request not found or already resolved."}), 404
+
+    status = "approved" if action == "approve" else "denied"
+    
+    # Update request status in DB
+    db_module.resolve_permission_request(req_id, status, me())
+
+    # If approved, grant the extra permission in the RBAC Manager
+    if action == "approve":
+        platform.rbac.grant_extra_permission(req["requester"], req["permission"], granted_by=me())
+        return jsonify({"ok": True, "msg": f"Granted '{req['permission']}' to {req['requester']}."})
+    
+    return jsonify({"ok": True, "msg": f"Denied request from {req['requester']}."})
 @app.route("/api/permission_requests/incoming")
 def api_incoming_requests():
     r = api_guard()
@@ -452,54 +500,55 @@ def api_incoming_requests():
     return jsonify({"ok": True, "requests": reqs})
 
 
-@app.route("/api/permission_requests/<int:req_id>/resolve", methods=["POST"])
-def api_resolve_permission_request(req_id):
+
+@app.route("/api/permission_requests/grant_direct", methods=["POST"])
+def api_grant_direct():
     r = api_guard()
     if r: return r
     if not platform.rbac.has_permission(me(), "manage_users"):
         return jsonify({"ok": False, "msg": "No permission."}), 403
-
     body = request.get_json()
-    action = (body.get("action", "") or "").strip()  # "approve" or "deny"
-    if action not in ("approve", "deny"):
-        return jsonify({"ok": False, "msg": "Action must be 'approve' or 'deny'."}), 400
-
-    # Get the request
-    incoming = db_module.get_permission_requests_for_admin(me())
-    req = next((x for x in incoming if x["id"] == req_id), None)
-    if not req:
-        return jsonify({"ok": False, "msg": "Request not found or not yours."}), 404
-    if req["status"] != "pending":
-        return jsonify({"ok": False, "msg": "Request already resolved."}), 400
-
-    status = "approved" if action == "approve" else "denied"
-    db_module.resolve_permission_request(req_id, status, me())
-
-    if action == "approve":
-        platform.rbac.grant_extra_permission(req["requester"], req["permission"])
-        return jsonify({"ok": True, "msg": f"Granted '{req['permission']}' to {req['requester']}."})
-    else:
-        return jsonify({"ok": True, "msg": f"Denied '{req['permission']}' request from {req['requester']}."})
+    username   = (body.get("username", "") or "").strip()
+    permission = (body.get("permission", "") or "").strip()
+    if not username or not permission:
+        return jsonify({"ok": False, "msg": "Username and permission required."}), 400
+    platform.rbac.grant_extra_permission(username, permission, granted_by=me())
+    return jsonify({"ok": True, "msg": f"Permission '{permission}' granted to {username}."})
 
 
-@app.route("/api/children")
-def api_children():
+@app.route("/api/users/<username>/permissions", methods=["GET"])
+def api_get_user_permissions(username):
     r = api_guard()
     if r: return r
     if not platform.rbac.has_permission(me(), "manage_users"):
         return jsonify({"ok": False, "msg": "No permission."}), 403
-    children = platform.rbac.get_children(me())
-    return jsonify({"ok": True, "children": children})
+    perms = db_module.get_all_user_permissions(username)
+    return jsonify({"ok": True, "permissions": perms})
 
 
-@app.route("/api/pending_count")
-def api_pending_count():
+@app.route("/api/users/<username>/permissions/<permission>", methods=["DELETE"])
+def api_revoke_user_permission(username, permission):
     r = api_guard()
     if r: return r
     if not platform.rbac.has_permission(me(), "manage_users"):
-        return jsonify({"ok": True, "count": 0})
-    count = platform.rbac.pending_request_count(me())
-    return jsonify({"ok": True, "count": count})
+        return jsonify({"ok": False, "msg": "No permission."}), 403
+    db_module.revoke_user_permission(username, permission)
+    # Also remove from in-memory cache
+    if hasattr(platform.rbac, "_extra_perms") and username in platform.rbac._extra_perms:
+        platform.rbac._extra_perms[username].discard(permission)
+    return jsonify({"ok": True, "msg": f"Permission '{permission}' revoked from {username}."})
+
+
+@app.route("/api/my_admin")
+def api_my_admin():
+    """Optional: Returns info about the admin managing the current user."""
+    r = api_guard()
+    if r: return r
+    admin_username = platform.rbac.get_parent_admin(me())
+    if not admin_username:
+        return jsonify({"ok": True, "admin": None})
+    admin = platform.rbac.get_user(admin_username)
+    return jsonify({"ok": True, "admin": admin})
 
 
 if __name__ == "__main__":
