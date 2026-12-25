@@ -7,7 +7,7 @@ class ModificationNode:
         self.new_value   = new_value
         self.modified_by = modified_by
         self.timestamp   = timestamp
-        self.next        = None   # pointer to next modification
+        self.next        = None   
 
     def to_dict(self):
         return {
@@ -126,8 +126,8 @@ class RecordStore:
     """
 
     def __init__(self):
-        self._records   = []   # array of record dicts
-        self._id_index  = {}   # id -> list index for O(1) lookup by id
+        self._records   = []   
+        self._id_index  = {}   
 
     # ── CRUD ──────────────────────────────────
     def insert(self, record: dict):
